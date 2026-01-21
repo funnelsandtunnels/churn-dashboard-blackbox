@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Churn Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="p-8 bg-slate-50">
+    <div class="max-w-6xl mx-auto">
+        <div class="mb-8">
+            <h1 class="text-3xl font-bold text-slate-900">Community Churn Dashboard</h1>
+            <p class="text-slate-500">Click the blue header to expand email details.</p>
+        </div>
+
+        <div id="loading" class="min-h-screen flex items-center justify-center">
+            <div class="text-center">
+                <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mb-4"></div>
+                <p class="text-slate-600 text-lg font-medium">Refreshing data...</p>
+            </div>
+        </div>
+
+        <div id="error" class="hidden min-h-screen flex items-center justify-center">
+            <div class="bg-white p-8 rounded-xl shadow-md border border-red-200">
+                <p class="text-red-600 text-lg font-medium">Error loading data</p>
+                <button onclick="fetchData()" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                    Retry
+                </button>
+            </div>
+        </div>
+
+        <div id="content" class="hidden">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <div class="bg-white p-6 rounded-xl shadow-sm border-l-4 border-red-500">
+                    <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Churns</p>
+                    <h2 id="total-churns" class="text-4xl font-bold text-slate-900 mt-2">0</h2>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border-l-4 border-emerald-500">
+                    <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Recovered</p>
+                    <h2 id="total-recovered" class="text-4xl font-bold text-slate-900 mt-2">0</h2>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-sm border-l-4 border-blue-500">
+                    <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Avg. Recovery Rate</p>
+                    <h2 id="avg-recovery-rate" class="text-4xl font-bold text-slate-900 mt-2">0%</h2>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full border-collapse">
+                        <thead class="bg-slate-100">
+                            <tr>
+                                <th rowspan="2" class="border-r p-3 text-left">Date</th>
+                                <th rowspan="2" class="text-center border-r p-3">Churns</th>
+                                <th rowspan="2" class="text-center border-r p-3">Emails Sent</th>
+                                <th id="toggle-header" colspan="1" class="text-center bg-blue-600 text-white cursor-pointer hover:bg-blue-700 transition-all border-r select-none p-3">
+                                    Recovered Via Email <span id="toggle-icon" class="ml-2">⊕</span>
+                                </th>
+                                <th rowspan="2" class="text-center bg-emerald-50 text-emerald-700 font-bold p-3">Recovery Rate</th>
+                            </tr>
+                            <tr id="sub-headers" class="hidden bg-slate-50 text-[10px] uppercase text-slate-500">
+                                <th class="text-center border-r border-t p-2">Email 1</th>
+                                <th class="text-center border-r border-t p-2">Email 2</th>
+                                <th class="text-center border-r border-t p-2">Email 3</th>
+                                <th class="text-center border-r border-t bg-blue-50 text-blue-700 font-bold p-2">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body" class="divide-y divide-slate-100">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isExpanded = false;
+        let data = [];
+
+        async function fetchData() {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const content = document.getElementById('content');
+            
+            loading.classList.remove('hidden');
+            error.classList.add('hidden');
+            content.classList.add('hidden');
+
+            try {
+                const response = await fetch('/api/data');
+                if (!response.ok) throw new Error('Failed to fetch');
+                data = await response.json();
+                renderDashboard();
+                
+                loading.classList.add('hidden');
+                content.classList.remove('hidden');
+            } catch (err) {
+                loading.classList.add('hidden');
+                error.classList.remove('hidden');
+            }
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        function renderDashboard() {
+            // Calculate totals
+            const totalChurns = data.reduce((sum, row) => sum + row.churns_today, 0);
+            const totalRecovered = data.reduce((sum, row) => sum + row.recoveries_today, 0);
+            const recoveryRateSum = data.reduce((sum, row) => {
+                const rate = row.churns_today > 0 ? (row.recoveries_today / row.churns_today) * 100 : 0;
+                return sum + rate;
+            }, 0);
+            const avgRecoveryRate = data.length > 0 ? (recoveryRateSum / data.length).toFixed(1) : 0;
+
+            // Update summary cards
+            document.getElementById('total-churns').textContent = totalChurns;
+            document.getElementById('total-recovered').textContent = totalRecovered;
+            document.getElementById('avg-recovery-rate').textContent = avgRecoveryRate + '%';
+
+            // Render table
+            const tableBody = document.getElementById('table-body');
+            tableBody.innerHTML = '';
+
+            data.forEach(row => {
+                const totalEmailsSent = row.convertkit_email1_sends + row.convertkit_email2_sends + row.convertkit_email3_sends;
+                const recoveryRate = row.churns_today > 0 
+                    ? ((row.recoveries_today / row.churns_today) * 100).toFixed(1)
+                    : '0.0';
+
+                const emailCols = isExpanded ? `
+                    <td class="text-center border-r p-3">${row.convertkit_email1_sends}</td>
+                    <td class="text-center border-r p-3">${row.convertkit_email2_sends}</td>
+                    <td class="text-center border-r p-3">${row.convertkit_email3_sends}</td>
+                ` : '';
+
+                const rowHtml = `
+                    <tr class="hover:bg-slate-50 transition-colors">
+                        <td class="font-medium text-slate-700 p-3">${formatDate(row.report_date)}</td>
+                        <td class="text-center text-red-500 font-semibold border-r p-3">${row.churns_today}</td>
+                        <td class="text-center border-r p-3">${totalEmailsSent}</td>
+                        ${emailCols}
+                        <td class="text-center font-bold text-blue-700 border-r p-3 ${isExpanded ? 'bg-blue-50' : ''}">${row.recoveries_today}</td>
+                        <td class="text-center font-bold text-emerald-600 bg-emerald-50/30 p-3">${recoveryRate}%</td>
+                    </tr>
+                `;
+                tableBody.insertAdjacentHTML('beforeend', rowHtml);
+            });
+        }
+
+        // Toggle functionality
+        document.addEventListener('DOMContentLoaded', () => {
+            const toggleHeader = document.getElementById('toggle-header');
+            const subHeaders = document.getElementById('sub-headers');
+            const toggleIcon = document.getElementById('toggle-icon');
+
+            toggleHeader.addEventListener('click', () => {
+                isExpanded = !isExpanded;
+                toggleHeader.colSpan = isExpanded ? 4 : 1;
+                subHeaders.classList.toggle('hidden');
+                toggleIcon.textContent = isExpanded ? '⊖' : '⊕';
+                renderDashboard();
+            });
+
+            fetchData();
+        });
+    </script>
+</body>
+</html>
